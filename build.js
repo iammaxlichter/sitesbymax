@@ -73,6 +73,7 @@ async function build() {
 
   await emitCss("styles.css", "styles.[hash].css");
   await emitJs("script.js", "script.[hash].js");
+  await emitJs("js/theme.js", "js/theme.[hash].js");
   await emitJs("js/nav.js", "js/nav.[hash].js");
   await emitJs("js/footer-year.js", "js/footer-year.[hash].js");
 
