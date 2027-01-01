@@ -380,10 +380,13 @@ p { margin: 0 0 1rem; }
 
 .brace { color: var(--text); font-weight: 500; }
 
+.section h1,
 .section h2 {
   font-size: clamp(1.7rem, 3.2vw, 2.5rem);
   margin-bottom: 2rem;
 }
+
+.privacy-copy h2 { font-size: 1.17em; margin-bottom: 0.6rem; }
 
 /* ---------- who it's for ---------- */
 
@@ -413,7 +416,7 @@ p { margin: 0 0 1rem; }
   margin: 0 0.45em;
 }
 
-.biz-yours a {
+.biz-list a {
   color: var(--text);
   text-decoration: underline;
   text-underline-offset: 0.18em;
@@ -421,7 +424,7 @@ p { margin: 0 0 1rem; }
   transition: color 0.25s var(--ease);
 }
 
-.biz-yours a:hover { color: var(--text-strong); }
+.biz-list a:hover { color: var(--text-strong); }
 
 /* ---------- work cards ---------- */
 
@@ -488,6 +491,14 @@ a.work-card:hover { transform: translateY(-5px); border-color: var(--muted); }
 /* the quote sits right under the description; only the link is pinned to the bottom,
    so cards stay equal height and their links line up without a gap above the quote */
 .work-meta .work-link { margin-top: auto; align-self: flex-start; }
+
+.work-more {
+  margin: 1.8rem 0 0;
+  color: var(--muted);
+  text-align: center;
+}
+
+.work-more a { color: var(--text); text-underline-offset: 0.18em; }
 
 .work-cta {
   margin: 2.4rem auto 0;
