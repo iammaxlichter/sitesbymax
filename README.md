@@ -46,10 +46,7 @@ These notes come from a Claude Code session on my other computer, so I can pick 
 
 - [ ] **Write the first case study page.** Biggest opportunity left. Martin Property Care is a good candidate. Needed: what they had before, what they needed, what was built, how long it took, any results they've actually shared, and their OK to publish it.
 - [ ] **Around January 8, recheck `/pressure-washing-websites` in Search Console.** If it still says "Discovered" after three or four weeks, add more links to it. If it says "Crawled - currently not indexed", the page itself may need work.
-- [ ] **Cloudflare: turn off Email Address Obfuscation.** It makes email links look broken to crawlers. The tradeoff is possibly more spam.
-- [ ] **Cloudflare: redirect `sitesbymax.pages.dev` to `sitesbymax.com`.** Low risk for now, because canonicals already point to the main domain.
-- [ ] **Check the site on a phone.** Only desktop screenshots were checked.
-- [ ] **Optional: make a few headings more specific,** such as "Fair questions." and "You risk nothing. Seriously."
+- [ ] **Cloudflare: redirect `sitesbymax.pages.dev` to `sitesbymax.com`.** Low risk for now, because canonicals already point to the main domain. `_headers` now marks that address `noindex`, so this is optional.
 
 ### Good to know
 
