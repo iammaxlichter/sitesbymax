@@ -22,3 +22,7 @@
 
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+
+# Keep the Cloudflare preview address out of search results
+https://sitesbymax.pages.dev/*
+  X-Robots-Tag: noindex
