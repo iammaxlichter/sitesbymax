@@ -2,7 +2,8 @@
    SITES BY MAX: light/dark theme (shared across pages)
    Light is the default; dark only applies once a visitor picks it.
    Loaded WITHOUT defer in <head> so a saved dark choice applies before first paint.
-   (External rather than inline because the CSP blocks inline scripts.)
+   build.js inlines this into each page, so it doesn't cost a render-blocking request,
+   and adds its hash to the CSP in _headers.
    ========================================================= */
 
 (function () {
