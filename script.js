@@ -4,6 +4,29 @@
 
 const WEB3FORMS_KEY = "56f08e83-dc6c-4f55-8520-8ddd4957a587";
 
+// storage throws when the browser blocks cookies; the page has to work without it
+const store = {
+  get(key) {
+    try { return localStorage.getItem(key); } catch (e) { return null; }
+  },
+  set(key, value) {
+    try { localStorage.setItem(key, value); } catch (e) {}
+  },
+};
+
+/* Resolves only once the form service confirms it has the message. Throws if it's
+   offline, over its limit, or takes too long, so callers never thank someone for a lost lead. */
+async function sendLead(fields) {
+  const res = await fetch("https://api.web3forms.com/submit", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ access_key: WEB3FORMS_KEY, ...fields }),
+    signal: AbortSignal.timeout?.(20000),
+  });
+  const out = await res.json();
+  if (!out.success) throw new Error(out.message || "send failed");
+}
+
 /* ---------- quiz ---------- */
 
 const quiz = document.getElementById("quiz");
@@ -22,12 +45,17 @@ const BACK_TARGETS = {
 
 const backBtn = document.getElementById("quizBack");
 
-let quizOpener = null;
+let quizReady = false;       // the visitor has scrolled or waited long enough to be asked
+let quizStarted = false;
+let quizSending = false;
+let headedToContact = false; // going to the contact form beats being asked
+let contactInView = false;
+let focusBeforeQuiz = null;
 
-function getFocusable(container) {
-  return Array.from(
-    container.querySelectorAll('button, [href], input, textarea, select, [tabindex]:not([tabindex="-1"])')
-  ).filter((el) => !el.hidden && el.offsetParent !== null);
+/* The quiz would cover the contact form, so it stays closed while that's on screen.
+   One that's already started comes back, with its answers, when they scroll away. */
+function updateQuiz() {
+  quiz.classList.toggle("is-open", quizReady && !contactInView && (quizStarted || !headedToContact));
 }
 
 function showStep(id) {
@@ -56,12 +84,12 @@ function showStep(id) {
 }
 
 function dismissQuiz() {
-  localStorage.setItem("sbm_quiz_done", "1");
-  quiz.classList.remove("is-open");
+  store.set("sbm_quiz_done", "1");
+  quizReady = false;
+  updateQuiz();
   quiz.classList.add("is-dismissed");
-  if (quizOpener && document.contains(quizOpener) && typeof quizOpener.focus === "function") {
-    quizOpener.focus();
-  }
+  const focusIsOurs = quiz.contains(document.activeElement) || document.activeElement === document.body;
+  if (focusIsOurs && focusBeforeQuiz) focusBeforeQuiz.focus({ preventScroll: true });
   setTimeout(() => quiz.remove(), 900);
 }
 
@@ -79,19 +107,17 @@ function revealReturningNote() {
   if (returningNote) returningNote.hidden = false;
 }
 
-function submitQuizLead() {
-  localStorage.setItem("sbm_quiz_lead", "1");
-  revealReturningNote();
+async function submitQuizLead() {
+  if (quizSending) return; // a second tap or Enter would send the lead twice
+  quizSending = true;
 
-  const line = document.getElementById("qDoneLine");
-  line.textContent = answers.name ? `Talk soon, ${answers.name}.` : "Talk soon.";
-  showStep("done");
+  const btn = quiz.querySelector('[data-action="finish"]');
+  const sendError = quiz.querySelector("#qSendError");
+  btn.textContent = "Sending…";
+  sendError.hidden = true;
 
-  fetch("https://api.web3forms.com/submit", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({
-      access_key: WEB3FORMS_KEY,
+  try {
+    await sendLead({
       subject: `Quiz lead: ${answers.name || "someone"} (${answers.business || "unknown business"})`,
       from_name: "Sites by Max quiz",
       name: answers.name,
@@ -99,12 +125,33 @@ function submitQuizLead() {
       phone: answers.phone,
       message: answers.notes,
       email: answers.email,
-    }),
-  }).catch(() => {
-    /* the visitor still gets the site either way */
-  });
+    });
+  } catch (err) {
+    sendError.hidden = false;
+    btn.textContent = "Send it";
+    quizSending = false;
+    return;
+  }
 
-  setTimeout(() => dismissQuiz(), 1400);
+  // not "sbm_quiz_lead": older visits could save that one without the lead being sent
+  store.set("sbm_quiz_sent", "1");
+  revealReturningNote();
+  quiz.querySelector("#qDoneLine").textContent = answers.name ? `Talk soon, ${answers.name}.` : "Talk soon.";
+  showStep("done");
+  setTimeout(dismissQuiz, 1400);
+}
+
+/* ties the message to its field, so screen readers read them together */
+function setFieldError(inputId, errorId, show) {
+  const input = document.getElementById(inputId);
+  document.getElementById(errorId).hidden = !show;
+  if (show) {
+    input.setAttribute("aria-invalid", "true");
+    input.setAttribute("aria-describedby", errorId);
+  } else {
+    input.removeAttribute("aria-invalid");
+    input.removeAttribute("aria-describedby");
+  }
 }
 
 function advanceFrom(stepId) {
@@ -116,12 +163,8 @@ function advanceFrom(stepId) {
     showStep("phone");
   } else if (stepId === "phone") {
     const v = document.getElementById("qPhone").value.trim();
-    const err = document.getElementById("qPhoneError");
-    if (!validPhone(v)) {
-      err.hidden = false;
-      return;
-    }
-    err.hidden = true;
+    setFieldError("qPhone", "qPhoneError", !validPhone(v));
+    if (!validPhone(v)) return;
     answers.phone = v;
     showStep("notes");
   } else if (stepId === "notes") {
@@ -129,42 +172,51 @@ function advanceFrom(stepId) {
     showStep("email");
   } else if (stepId === "email") {
     const v = document.getElementById("qEmail").value.trim();
-    const err = document.getElementById("qEmailError");
-    if (!validEmail(v)) {
-      err.hidden = false;
-      return;
-    }
-    err.hidden = true;
+    setFieldError("qEmail", "qEmailError", !validEmail(v));
+    if (!validEmail(v)) return;
     answers.email = v;
     submitQuizLead();
   }
 }
 
 function initQuiz() {
-  if (localStorage.getItem("sbm_quiz_done")) {
+  if (store.get("sbm_quiz_done")) {
     document.body.classList.add("quiz-done");
     quiz.remove();
     return;
   }
 
   /* non-blocking: slide the widget in once the visitor scrolls, or after a pause */
-  let quizShown = false;
-  function showQuizWidget() {
-    if (quizShown || !document.body.contains(quiz)) return;
-    quizShown = true;
-    quizOpener = document.activeElement;
-    quiz.classList.add("is-open");
-    const first = getFocusable(quiz)[0];
-    if (first) setTimeout(() => first.focus(), 350);
+  let timer = null;
+  function showQuiz() {
+    clearTimeout(timer);
+    window.removeEventListener("scroll", onScroll);
+    quizReady = true;
+    updateQuiz();
   }
-  setTimeout(showQuizWidget, 6000);
-  window.addEventListener(
-    "scroll",
-    () => {
-      if (window.scrollY > 300) showQuizWidget();
-    },
-    { passive: true }
-  );
+  function onScroll() {
+    if (window.scrollY > 300) showQuiz();
+  }
+  timer = setTimeout(showQuiz, 6000);
+  window.addEventListener("scroll", onScroll, { passive: true });
+
+  /* ...unless they're on their way to the contact form, or already there */
+  headedToContact = location.hash === "#contact";
+  document.querySelectorAll('a[href="#contact"]').forEach((link) => {
+    link.addEventListener("click", () => {
+      headedToContact = true;
+      updateQuiz();
+    });
+  });
+  new IntersectionObserver((entries) => {
+    contactInView = entries[entries.length - 1].isIntersecting;
+    if (contactInView) headedToContact = true;
+    updateQuiz();
+  }).observe(document.getElementById("contact"));
+
+  quiz.addEventListener("focusin", (e) => {
+    if (e.relatedTarget && !quiz.contains(e.relatedTarget)) focusBeforeQuiz = e.relatedTarget;
+  });
 
   quiz.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-action]");
@@ -173,7 +225,10 @@ function initQuiz() {
     const stepEl = btn.closest(".quiz-step") || quiz.querySelector(".quiz-step.is-active");
     const step = stepEl.dataset.step;
 
-    if (action === "yes") showStep("name");
+    if (action === "yes") {
+      quizStarted = true;
+      showStep("name");
+    }
     if (action === "no") dismissQuiz();
     if (action === "back") {
       const prev = BACK_TARGETS[step];
@@ -183,7 +238,7 @@ function initQuiz() {
     if (action === "skip-field") {
       if (step === "phone") {
         answers.phone = "";
-        document.getElementById("qPhoneError").hidden = true;
+        setFieldError("qPhone", "qPhoneError", false);
         showStep("notes");
       } else if (step === "notes") {
         answers.notes = "";
@@ -202,37 +257,13 @@ function initQuiz() {
   document.getElementById("quizSkip").addEventListener("click", () => dismissQuiz());
 
   document.addEventListener("keydown", (e) => {
-    if (!quiz.classList.contains("is-open")) return;
-
-    if (e.key === "Escape") {
-      dismissQuiz();
-      return;
-    }
-
-    /* trap focus inside the dialog while it's open */
-    if (e.key === "Tab") {
-      const focusable = getFocusable(quiz);
-      if (!focusable.length) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-
-      if (!quiz.contains(document.activeElement)) {
-        e.preventDefault();
-        first.focus();
-      } else if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    }
+    if (e.key === "Escape" && quiz.classList.contains("is-open")) dismissQuiz();
   });
 }
 
 initQuiz();
 
-if (localStorage.getItem("sbm_quiz_lead")) revealReturningNote();
+if (store.get("sbm_quiz_sent")) revealReturningNote();
 
 /* ---------- contact form ---------- */
 
@@ -255,25 +286,14 @@ form.addEventListener("submit", async (e) => {
   delete data.botcheck;
 
   try {
-    const res = await fetch("https://api.web3forms.com/submit", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({
-        access_key: WEB3FORMS_KEY,
-        subject: `Website inquiry: ${data.name} (${data.business})`,
-        from_name: "Sites by Max contact form",
-        ...data,
-      }),
+    await sendLead({
+      subject: `Website inquiry: ${data.name} (${data.business})`,
+      from_name: "Sites by Max contact form",
+      ...data,
     });
-    const out = await res.json();
-
-    if (out.success) {
-      form.reset();
-      note.textContent = "Got it. I'll get back to you soon, usually the same day.";
-      btn.textContent = "Sent";
-    } else {
-      throw new Error(out.message || "send failed");
-    }
+    form.reset();
+    note.textContent = "Got it. I'll get back to you soon, usually the same day.";
+    btn.textContent = "Sent";
   } catch (err) {
     note.textContent = "Hmm, that didn't send. Mind trying again in a minute?";
     btn.disabled = false;
@@ -295,9 +315,12 @@ document.querySelectorAll(".work-shot img").forEach((img) => {
 
 /* ---------- scroll reveals ---------- */
 
-const reveals = document.querySelectorAll(".reveal");
-
-if ("IntersectionObserver" in window && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+/* Sections are visible by default and only hidden here, while still below the screen.
+   If this script never runs, nothing goes missing. */
+if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  const reveals = Array.from(document.querySelectorAll(".reveal")).filter(
+    (el) => el.getBoundingClientRect().top > window.innerHeight
+  );
   const io = new IntersectionObserver(
     (entries) => {
       entries.forEach((entry) => {
@@ -309,9 +332,10 @@ if ("IntersectionObserver" in window && !window.matchMedia("(prefers-reduced-mot
     },
     { threshold: 0.15 }
   );
-  reveals.forEach((el) => io.observe(el));
-} else {
-  reveals.forEach((el) => el.classList.add("is-in"));
+  reveals.forEach((el) => {
+    el.classList.add("is-waiting");
+    io.observe(el);
+  });
 }
 
 /* ---------- footer year ---------- */

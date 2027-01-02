@@ -27,19 +27,10 @@ These notes come from Claude Code sessions on my other computers, so I can pick 
 
 ### Fix first
 
-Found by testing the homepage the way a visitor would use it. **None of these are fixed yet.** The quiz only shows once per browser, so test in a private window.
+Found by testing the homepage the way a visitor would use it. The quiz and blocked-cookie bugs are fixed (see PR #17 below). These are still open:
 
-- [ ] **The quiz can lose leads.** `submitQuizLead()` in `script.js` says "Talk soon" without checking that the message was sent. It also saves `sbm_quiz_lead`, so the contact form tells the visitor there's no need to fill it out, on that visit and later ones. This could happen on a bad connection or past the form service's monthly limit.
-  - See it: start the quiz, set the network to Offline in the browser's dev tools, then finish it.
-  - Fix: wait for the response and check `success` before thanking them or saving `sbm_quiz_lead`. If it fails, keep their answers and let them try again. The contact form already works this way.
-- [ ] **The quiz blocks the contact form.** It opens after 6 seconds or 300px of scrolling, takes keyboard focus and traps Tab. On a phone, tapping "Get a free preview" opens it over the email, phone and message fields. On a computer, pressing Tab in the contact form jumps to the quiz.
-  - Fix: don't open it once someone heads for the contact section, don't move focus or trap Tab, and remove `aria-modal="true"`, since the page behind it still works.
-- [ ] **Most of the homepage disappears if the browser blocks all cookies or JavaScript.** `script.js` reads `localStorage` without a `try/catch`, so it crashes before it shows the `.reveal` sections or connects the contact form.
-  - See it: block all cookies in Chrome's settings and reload.
-  - Fix: wrap the `localStorage` calls the way `js/theme.js` does, and only hide `.reveal` sections when the script is running. To send without JavaScript, the form also needs a plain `action`, and `form-action` in `_headers` has to allow Web3Forms.
+- [ ] **Let the contact form send without JavaScript.** It's hidden for those visitors for now, and the email link beside it still works. The form would need a plain `action`, and `form-action` in `_headers` would have to allow Web3Forms.
 - [ ] **Smaller accessibility fixes**
-  - Screen readers don't announce the quiz's error messages (`qPhoneError`, `qEmailError`). Add `role="alert"` and connect them to their fields with `aria-describedby`.
-  - The quiz's "skip" button is labelled "Dismiss this". The label should include the word people see, so voice control works.
   - There's no "skip to content" link, so keyboard users tab through seven items first.
   - With the browser's text size doubled, all three pages scroll sideways on a phone. In a quick test, `overflow-wrap: anywhere` on `body` fixed the privacy and pressure washing pages, but only partly fixed the homepage.
 
@@ -57,7 +48,7 @@ Found by testing the homepage the way a visitor would use it. **None of these ar
 These all have a free option.
 
 - **[UptimeRobot](https://uptimerobot.com/free-uptime-monitoring/):** alerts when a site goes down. 50 monitors, checked every 5 minutes, business use allowed. Good for client sites too. Domain expiry alerts are paid.
-- **[Accessibility Insights](https://accessibilityinsights.io/docs/web/getstarted/fastpass/):** browser extension with guided keyboard checks, the kind that catch the quiz problem above.
+- **[Accessibility Insights](https://accessibilityinsights.io/docs/web/getstarted/fastpass/):** browser extension with guided keyboard checks, the kind that caught the quiz taking over the keyboard.
 - **[NVDA](https://www.nvaccess.org/):** Windows screen reader, for hearing the site as a blind visitor would.
 - **Search Console's AI report:** how often the site shows up in Google's AI answers. [Open to all sites](https://developers.google.com/search/blog/2026/06/gen-ai-performance-reports) since August 2026.
 - **[Bing Webmaster Tools](https://www.bing.com/webmasters):** shows when [Copilot and Bing's AI cite a page](https://searchengineland.com/bing-webmaster-tools-ai-performance-report-468751).
@@ -104,6 +95,15 @@ Design ideas:
 - Marked `sitesbymax.pages.dev` as `noindex`
 - Changed two homepage headings to "See your website before you pay." and "Small business website questions."
 - Fixed "(optional)" dropping below "Phone" in the contact form
+
+**[PR #16](https://github.com/iammaxlichter/sitesbymax/pull/16): speed**
+- Made pages appear sooner and moving between pages close to instant, and removed a layout jump on slow connections
+
+**[PR #17](https://github.com/iammaxlichter/sitesbymax/pull/17): quiz and blocked cookies**
+- The quiz only says "Talk soon" once the message has really been sent. If it fails, it keeps the answers and lets the visitor try again.
+- The quiz stays out of the way of the contact form and no longer takes over the keyboard
+- The homepage and contact form work with cookies blocked, and nothing disappears without JavaScript
+- Screen readers announce the quiz's error messages, and the "skip" button's label matches what people see
 
 ### Test results on January 1, 2027
 
