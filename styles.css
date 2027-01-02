@@ -952,13 +952,17 @@ body.quiz-done .quiz { display: none; }
    REVEAL-ON-SCROLL
    ========================================================= */
 
-.reveal {
+/* script.js adds .is-waiting to sections still below the screen, so without it they just show */
+.is-waiting {
   opacity: 0;
   transform: translateY(22px);
-  transition: opacity 0.7s var(--ease), transform 0.7s var(--ease);
 }
 
-.reveal.is-in { opacity: 1; transform: translateY(0); }
+.is-waiting.is-in {
+  opacity: 1;
+  transform: none;
+  transition: opacity 0.7s var(--ease), transform 0.7s var(--ease);
+}
 
 /* =========================================================
    RESPONSIVE
@@ -1053,6 +1057,4 @@ body.quiz-done .quiz { display: none; }
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
-
-  .reveal { opacity: 1; transform: none; }
 }
