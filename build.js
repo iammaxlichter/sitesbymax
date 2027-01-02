@@ -1,6 +1,7 @@
 /*
  * Minimal build for Cloudflare Pages: content-hashes styles.css and the JS files,
- * rewrites the <link>/<script> references to the hashed names, and copies
+ * rewrites the <link>/<script> references to the hashed names, inlines js/theme.js
+ * (allowing it in the CSP by hash), and copies
  * everything else through untouched into dist/.
  *
  * Fonts and images are deliberately NOT hashed. They're edited by replacing the
@@ -42,6 +43,21 @@ function copyRecursive(src, dest) {
   }
 }
 
+// Minifies inline <style> blocks and drops comments and indentation. Line breaks stay,
+// so the spacing between inline elements doesn't change. The email_off comments stay too:
+// they stop Cloudflare hiding the email addresses from crawlers.
+async function slimHtml(html) {
+  if (/<pre[\s>]/i.test(html)) throw new Error("slimHtml would strip indentation inside <pre>");
+  for (const [block, css] of [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)]) {
+    const { code } = await esbuild.transform(css, { loader: "css", minify: true });
+    html = html.replace(block, () => `<style>${code.trim()}</style>`);
+  }
+  const emailMarkers = (s) => (s.match(/<!--\/?email_off-->/g) || []).length;
+  const slim = html.replace(/<!--(?!\/?email_off-->)[\s\S]*?-->/g, "").replace(/^\s+/gm, "");
+  if (emailMarkers(slim) !== emailMarkers(html)) throw new Error("slimHtml dropped an email_off comment");
+  return slim;
+}
+
 async function build() {
   rimraf(DIST);
   fs.mkdirSync(DIST, { recursive: true });
@@ -73,13 +89,35 @@ async function build() {
 
   await emitCss("styles.css", "styles.[hash].css");
   await emitJs("script.js", "script.[hash].js");
-  await emitJs("js/theme.js", "js/theme.[hash].js");
   await emitJs("js/nav.js", "js/nav.[hash].js");
   await emitJs("js/footer-year.js", "js/footer-year.[hash].js");
+
+  // ---- inline the theme script: it must run before first paint, and as an
+  // external file it was the only render-blocking request ----
+  const THEME_TAG = '<script src="/js/theme.js"></script>';
+  const themeSource = fs.readFileSync(path.join(ROOT, "js/theme.js"), "utf8");
+  const themeCode = (await esbuild.transform(themeSource, { loader: "js", minify: true })).code.trim();
+
+  // ---- prefetch another page's HTML when a visitor hovers or touches its link ----
+  // (prefetch, not prerender: prerendering the homepage would start the quiz timer early)
+  const speculationRules = JSON.stringify({
+    prefetch: [{
+      where: { and: [{ href_matches: "/*" }, { not: { selector_matches: "[href^='#']" } }] },
+      eagerness: "moderate",
+    }],
+  });
+
+  const cspHashes = [themeCode, speculationRules]
+    .map((code) => `'sha256-${crypto.createHash("sha256").update(code).digest("base64")}'`)
+    .join(" ");
 
   // ---- rewrite HTML references ----
   for (const file of HTML_FILES) {
     let html = fs.readFileSync(path.join(ROOT, file), "utf8");
+
+    if (!html.includes(THEME_TAG)) throw new Error(`${file}: expected ${THEME_TAG}`);
+    html = html.replace(THEME_TAG, () => `<script>${themeCode}</script>`);
+    html = html.replace("</head>", () => `<script type="speculationrules">${speculationRules}</script>\n</head>`);
 
     for (const [from, to] of Object.entries(assetMap)) {
       const bare = from.replace(/^\//, ""); // also match the un-prefixed relative form
@@ -87,7 +125,7 @@ async function build() {
       html = html.replace(re, `$1${to}$1`);
     }
 
-    fs.writeFileSync(path.join(DIST, file), html);
+    fs.writeFileSync(path.join(DIST, file), await slimHtml(html));
   }
 
   // ---- copy everything else through untouched ----
@@ -95,6 +133,27 @@ async function build() {
     const src = path.join(ROOT, entry);
     if (fs.existsSync(src)) copyRecursive(src, path.join(DIST, entry));
   }
+
+  // ---- allow the inlined scripts in the published CSP ----
+  const headersPath = path.join(DIST, "_headers");
+  const headers = fs.readFileSync(headersPath, "utf8");
+  if (!headers.includes("script-src 'self'")) throw new Error("_headers: expected script-src 'self' in the CSP");
+
+  // ---- Early Hints: Cloudflare turns these Link headers into a 103 response, so browsers
+  // start on the fonts and CSS before the HTML arrives. (It skips the <link rel="preload">
+  // tags in the pages because they carry extra attributes.) ----
+  const earlyHints = [
+    '</fonts/space-grotesk-core.woff2>; rel=preload; as=font; type="font/woff2"; crossorigin',
+    '</fonts/instrument-sans-core.woff2>; rel=preload; as=font; type="font/woff2"; crossorigin',
+    `<${assetMap["/styles.css"]}>; rel=preload; as=style`,
+  ].join(", ");
+  const pagePaths = HTML_FILES.filter((f) => f !== "404.html").map((f) => "/" + f.replace(/(index)?\.html$/, ""));
+  const hintRules = pagePaths.map((p) => `\n${p}\n  Link: ${earlyHints}\n`).join("");
+
+  fs.writeFileSync(
+    headersPath,
+    headers.replace("script-src 'self'", () => `script-src 'self' ${cspHashes}`).trimEnd() + "\n" + hintRules
+  );
 
   console.log("Built to dist/:");
   for (const [from, to] of Object.entries(assetMap)) console.log(`  ${from} -> ${to}`);
