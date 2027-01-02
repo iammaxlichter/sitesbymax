@@ -44,14 +44,18 @@ function copyRecursive(src, dest) {
 }
 
 // Minifies inline <style> blocks and drops comments and indentation. Line breaks stay,
-// so the spacing between inline elements doesn't change.
+// so the spacing between inline elements doesn't change. The email_off comments stay too:
+// they stop Cloudflare hiding the email addresses from crawlers.
 async function slimHtml(html) {
   if (/<pre[\s>]/i.test(html)) throw new Error("slimHtml would strip indentation inside <pre>");
   for (const [block, css] of [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)]) {
     const { code } = await esbuild.transform(css, { loader: "css", minify: true });
     html = html.replace(block, () => `<style>${code.trim()}</style>`);
   }
-  return html.replace(/<!--[\s\S]*?-->/g, "").replace(/^\s+/gm, "");
+  const emailMarkers = (s) => (s.match(/<!--\/?email_off-->/g) || []).length;
+  const slim = html.replace(/<!--(?!\/?email_off-->)[\s\S]*?-->/g, "").replace(/^\s+/gm, "");
+  if (emailMarkers(slim) !== emailMarkers(html)) throw new Error("slimHtml dropped an email_off comment");
+  return slim;
 }
 
 async function build() {
